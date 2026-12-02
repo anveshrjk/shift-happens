@@ -35,6 +35,24 @@ Shift Happens is an AI-powered decision-support and simulation system built as a
 - **Reproducible benchmark** — 35 fixed scenarios with automated solver, simulation, and verification evaluation.
 - **Quick Demo mode** — Try the system without an API key using pre-built scenarios.
 
+## Application Walkthrough
+
+### Schedule Dashboard
+![Schedule Dashboard](docs/screenshots/02_schedule_dashboard.png)
+*Full-width roster grid displaying solver status, coverage metrics, workload utilization, and one-click CSV export.*
+
+### Workflow & Simulation Views
+
+| 1. Scenario Configuration | 2. Analytics & Coverage Heatmap |
+| :---: | :---: |
+| ![Create Scenario](docs/screenshots/01_create_scenario.png) | ![Analytics and Heatmap](docs/screenshots/03_analytics_heatmap.png) |
+| *Configure workforce constraints via Quick Demo or Natural Language input.* | *Inspect staffing balance, employee workload, and shift distribution.* |
+
+| 3. What-If Configuration | 4. Simulation Impact Comparison |
+| :---: | :---: |
+| ![What-If Simulation](docs/screenshots/04_what_if_simulation.png) | ![Simulation Comparison](docs/screenshots/05_simulation_result.png) |
+| *Configure employee absences, staffing shifts, or workload limits.* | *Compare modified schedule metrics and assignments against the baseline.* |
+
 ## Architecture
 
 ```mermaid
