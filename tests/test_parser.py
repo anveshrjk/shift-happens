@@ -722,6 +722,57 @@ class TestProviderAbstraction:
             else:
                 os.environ.pop("GEMINI_API_KEY", None)
 
+    def test_system_prompt_formats_cleanly(self):
+        """SYSTEM_PROMPT formats with schema without KeyError on JSON braces."""
+        from shift_happens.llm.provider import SYSTEM_PROMPT, _scenario_schema_text
+
+        formatted = SYSTEM_PROMPT.format(schema=_scenario_schema_text())
+        assert '{"error": "Not a shift-scheduling request."}' in formatted
+        assert '"num_days"' in formatted
+
+    def test_gemini_provider_default_model_and_parse_formatting(self, monkeypatch):
+        """GoogleGeminiProvider defaults to gemini-3.5-flash-lite and formats prompt cleanly."""
+        import json
+        import sys
+        import types
+        from types import SimpleNamespace
+        from shift_happens.llm.provider import GoogleGeminiProvider
+
+        captured = {}
+
+        class FakeModels:
+            def generate_content(self, *, model, contents, config):
+                captured["model"] = model
+                captured["contents"] = contents
+                captured["system_instruction"] = config.system_instruction
+                return SimpleNamespace(text=json.dumps(_valid_scenario_dict()))
+
+        class FakeClient:
+            def __init__(self, api_key):
+                captured["api_key"] = api_key
+                self.models = FakeModels()
+
+        fake_genai = types.ModuleType("google.genai")
+        fake_genai.Client = FakeClient
+        fake_genai.types = SimpleNamespace(
+            GenerateContentConfig=lambda **kw: SimpleNamespace(**kw)
+        )
+
+        google_pkg = sys.modules.get("google")
+        if google_pkg is None:
+            google_pkg = types.ModuleType("google")
+            monkeypatch.setitem(sys.modules, "google", google_pkg)
+        monkeypatch.setattr(google_pkg, "genai", fake_genai, raising=False)
+        monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
+
+        provider = GoogleGeminiProvider(api_key="test-key")
+        assert provider._model_name == "gemini-3.5-flash-lite"
+
+        parsed = provider.parse_scenario("Schedule 3 people for 3 days")
+        assert parsed == _valid_scenario_dict()
+        assert captured["model"] == "gemini-3.5-flash-lite"
+        assert '{"error": "Not a shift-scheduling request."}' in captured["system_instruction"]
+
 
 # ==================================================================
 # Test: ParseResult dataclass behavior

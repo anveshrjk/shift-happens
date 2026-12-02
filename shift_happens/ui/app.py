@@ -11,8 +11,10 @@ Falls back to a direct Scenario builder if no key is available.
 
 from __future__ import annotations
 
+import contextlib
 import html
 import os
+import re
 
 import pandas as pd
 import plotly.express as px
@@ -99,9 +101,17 @@ def _inject_css() -> None:
         /* ---- Hide default Streamlit chrome ---- */
         section[data-testid="stSidebar"] { display: none !important; }
         button[data-testid="stSidebarCollapsedControl"] { display: none !important; }
-        #MainMenu { visibility: hidden; }
-        footer { visibility: hidden; }
-        header[data-testid="stHeader"] { background: transparent; }
+        [data-testid="stStatusWidget"] { display: none !important; visibility: hidden !important; }
+        [data-testid="stToolbar"] { display: none !important; }
+        #MainMenu { visibility: hidden; display: none !important; }
+        footer { visibility: hidden; display: none !important; }
+        header[data-testid="stHeader"] {
+            background: transparent !important;
+            height: 0 !important;
+            min-height: 0 !important;
+            overflow: hidden !important;
+            pointer-events: none;
+        }
 
         /* ---- Global typography & canvas ---- */
         html, body, [class*="css"] {
@@ -418,13 +428,35 @@ def _inject_css() -> None:
         }
 
         /* ---- Status Card in Right Nav ---- */
+        .sh-active-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .sh-active-title {
+            font-weight: 600;
+            font-size: 14px;
+            color: #111827;
+            line-height: 1.3;
+            word-break: break-word;
+        }
+        .sh-active-meta {
+            font-size: 12px;
+            color: #6B7280;
+            margin-top: 3px;
+            line-height: 1.4;
+        }
         .sh-status-pill {
-            display: inline-block;
+            display: inline-flex;
+            align-items: center;
             padding: 2px 9px;
             border-radius: 999px;
             font-size: 11px;
             font-weight: 600;
-            margin-top: 6px;
+            white-space: nowrap;
+            flex-shrink: 0;
         }
         .sh-status-pill-active {
             background: #EEF2FF;
@@ -591,8 +623,28 @@ _init_state()
 # Demo names
 # ==================================================================
 
-_DEMO_NAMES = ["Alice", "Bob", "Carol", "Dave", "Eve",
-               "Frank", "Grace", "Hank", "Ivy", "Jack"]
+_DEMO_NAMES = [
+    "Amit",
+    "Reena",
+    "Rohan",
+    "Ananya",
+    "Vikram",
+    "Neha",
+    "Kartik",
+    "Divya",
+    "Arjun",
+    "Nita",
+]
+
+
+def _format_ui_day_refs(text: str) -> str:
+    """Convert 0-based 'day N' substrings to 1-based 'Day N+1' for display."""
+    return re.sub(
+        r"\bday (\d+)\b",
+        lambda m: "Day {}".format(int(m.group(1)) + 1),
+        text,
+        flags=re.IGNORECASE,
+    )
 
 
 # ==================================================================
@@ -600,7 +652,7 @@ _DEMO_NAMES = ["Alice", "Bob", "Carol", "Dave", "Eve",
 # ==================================================================
 
 
-def _run_pipeline(request: str, timeout: float) -> None:
+def _run_pipeline(request: str, timeout: float, show_spinner: bool = True) -> None:
     """Run the full NL -> parse -> validate -> solve pipeline."""
     from shift_happens.llm.provider import GoogleGeminiProvider, ProviderError
     from shift_happens.pipeline import PipelineStatus, schedule
@@ -611,7 +663,12 @@ def _run_pipeline(request: str, timeout: float) -> None:
     st.session_state.pipeline_warnings = []
     st.session_state.sim_result = None
 
-    with st.spinner("Parsing request and generating schedule..."):
+    spinner_ctx = (
+        st.spinner("Parsing request and generating schedule...")
+        if show_spinner
+        else contextlib.nullcontext()
+    )
+    with spinner_ctx:
         try:
             provider = GoogleGeminiProvider()
         except ProviderError as exc:
@@ -644,6 +701,7 @@ def _run_demo(
     max_shifts: int | None,
     min_days_off: int | None,
     timeout: float,
+    show_spinner: bool = True,
 ) -> None:
     """Build and solve a demo scenario."""
     st.session_state.scenario = None
@@ -693,7 +751,12 @@ def _run_demo(
 
     st.session_state.pipeline_warnings = validation.warnings
 
-    with st.spinner("Solving schedule..."):
+    spinner_ctx = (
+        st.spinner("Solving schedule...")
+        if show_spinner
+        else contextlib.nullcontext()
+    )
+    with spinner_ctx:
         try:
             solution = solve(scenario, timeout_s=timeout)
         except Exception as exc:
@@ -729,7 +792,7 @@ def _assignments_to_df(scenario: Scenario, solution: ScheduleSolution) -> pd.Dat
 
     grid: dict[str, list[str]] = {}
     for day in range(scenario.num_days):
-        row_key = "Day {}".format(day)
+        row_key = "Day {}".format(day + 1)
         row: dict[str, str] = {}
         for shift in shift_names:
             names = sorted(
@@ -906,7 +969,7 @@ def _render_shift_blocks(scenario: Scenario, solution: ScheduleSolution) -> None
             '  </div>'
             '  <div class="sh-shift-grid">{blocks}</div>'
             '</div>'.format(
-                day=day,
+                day=day + 1,
                 cnt=total_day_staff,
                 blocks="".join(blocks_html),
             )
@@ -1030,9 +1093,9 @@ def _nl_input_form() -> None:
     request_text = st.text_area(
         "Scheduling request",
         placeholder=(
-            "Schedule 5 employees across morning and night shifts for 7 days. "
-            "Each shift needs 2 people. Everyone gets at least 2 days off. "
-            "Alice cannot work night shifts."
+            "Schedule 6 employees (Reena, Amit, Rohan, Ananya, Vikram, Neha) "
+            "across morning and night shifts for 7 days. Each shift needs 2 people. "
+            "Everyone gets at least 2 days off. Reena cannot work night shifts."
         ),
         height=140,
         label_visibility="collapsed",
@@ -1062,7 +1125,22 @@ def _nl_input_form() -> None:
                 icon=":material/key_off:",
             )
             return
-        _run_pipeline(request_text.strip(), timeout)
+        with st.status("Generating optimal schedule...", expanded=True) as status_box:
+            st.write("Parsing constraints and running CP-SAT solver...")
+            _run_pipeline(request_text.strip(), timeout, show_spinner=False)
+            sol = st.session_state.get("solution")
+            if sol is not None and sol.status in (SolverStatus.OPTIMAL, SolverStatus.FEASIBLE):
+                status_box.update(
+                    label="Schedule ready. Opening Schedule Dashboard...",
+                    state="complete",
+                    expanded=False,
+                )
+            else:
+                status_box.update(
+                    label="Schedule generation did not succeed.",
+                    state="error",
+                    expanded=True,
+                )
         _maybe_redirect_to_dashboard()
 
 
@@ -1126,15 +1204,31 @@ def _demo_input_form() -> None:
         )
 
     if generate_clicked:
-        _run_demo(
-            num_employees,
-            num_days,
-            shift_options,
-            min_per_shift,
-            max_shifts,
-            min_days_off,
-            timeout,
-        )
+        with st.status("Generating optimal schedule...", expanded=True) as status_box:
+            st.write("Parsing constraints and running CP-SAT solver...")
+            _run_demo(
+                num_employees,
+                num_days,
+                shift_options,
+                min_per_shift,
+                max_shifts,
+                min_days_off,
+                timeout,
+                show_spinner=False,
+            )
+            sol = st.session_state.get("solution")
+            if sol is not None and sol.status in (SolverStatus.OPTIMAL, SolverStatus.FEASIBLE):
+                status_box.update(
+                    label="Schedule ready. Opening Schedule Dashboard...",
+                    state="complete",
+                    expanded=False,
+                )
+            else:
+                status_box.update(
+                    label="Schedule generation did not succeed.",
+                    state="error",
+                    expanded=True,
+                )
         _maybe_redirect_to_dashboard()
 
 
@@ -1260,7 +1354,7 @@ def _schedule_dashboard_view() -> None:
     with st.expander("Detailed Assignment List", icon=":material/list_alt:"):
         detail_df = pd.DataFrame([
             {
-                "Day": a.day,
+                "Day": "Day {}".format(a.day + 1),
                 "Shift": a.shift_type,
                 "Employee": a.employee_name,
                 "Employee ID": a.employee_id,
@@ -1368,19 +1462,21 @@ def _staffing_chart(scenario: Scenario, solution: ScheduleSolution) -> None:
                     min_req = req.min_employees
                     break
             records.append({
-                "Day": "Day {}".format(day),
+                "Day": "Day {}".format(day + 1),
                 "Shift": shift.name,
                 "Employees": count,
                 "Min Required": min_req,
             })
 
     df = pd.DataFrame(records)
+    day_order = ["Day {}".format(d + 1) for d in range(scenario.num_days)]
     fig = px.bar(
         df,
         x="Day",
         y="Employees",
         color="Shift",
         barmode="group",
+        category_orders={"Day": day_order},
         color_discrete_sequence=_CHART_PALETTE,
     )
 
@@ -1468,7 +1564,7 @@ def _heatmap_chart(scenario: Scenario, solution: ScheduleSolution) -> None:
     fig = go.Figure(
         data=go.Heatmap(
             z=matrix,
-            x=["Day {}".format(d) for d in days],
+            x=["Day {}".format(d + 1) for d in days],
             y=emp_names,
             text=text_matrix,
             texttemplate="%{text}",
@@ -1535,7 +1631,12 @@ def _whatif_view() -> None:
                         "Employee", emp_ids, format_func=lambda x: emp_names[x], key="sim_emp"
                     )
                 with u2:
-                    c1_day = st.number_input("Day", 0, scenario.num_days - 1, 0, key="sim_day")
+                    c1_day = st.selectbox(
+                        "Day",
+                        list(range(1, scenario.num_days + 1)),
+                        format_func=lambda d: "Day {}".format(d),
+                        key="sim_day",
+                    )
                 c1_priority = st.radio(
                     "Priority", ["Hard", "Soft"], key="sim_priority", horizontal=True
                 )
@@ -1553,7 +1654,7 @@ def _whatif_view() -> None:
                     )
                     change = SetEmployeeUnavailable(
                         employee_id=c1_emp,
-                        day=c1_day,
+                        day=c1_day - 1,
                         priority=priority,
                         penalty=10 if priority == ConstraintPriority.SOFT else 0,
                     )
@@ -1564,8 +1665,11 @@ def _whatif_view() -> None:
             with st.expander("Change Staffing Requirement", icon=":material/group_add:"):
                 s1, s2 = st.columns(2)
                 with s1:
-                    c2_day = st.number_input(
-                        "Day", 0, scenario.num_days - 1, 0, key="sim_staff_day"
+                    c2_day = st.selectbox(
+                        "Day",
+                        list(range(1, scenario.num_days + 1)),
+                        format_func=lambda d: "Day {}".format(d),
+                        key="sim_staff_day",
                     )
                 with s2:
                     c2_shift = st.selectbox("Shift type", shift_names, key="sim_staff_shift")
@@ -1591,7 +1695,7 @@ def _whatif_view() -> None:
 
                 if c2_add:
                     change = ChangeStaffingRequirement(
-                        day=c2_day,
+                        day=c2_day - 1,
                         shift_type=c2_shift,
                         min_employees=c2_min,
                         max_employees=c2_max,
@@ -1636,7 +1740,7 @@ def _whatif_view() -> None:
                     unsafe_allow_html=True,
                 )
                 for i, ch in enumerate(sim_changes):
-                    desc = html.escape(describe_change(ch))
+                    desc = html.escape(_format_ui_day_refs(describe_change(ch)))
                     st.markdown(
                         '<div class="sh-change-item">{}. {}</div>'.format(i + 1, desc),
                         unsafe_allow_html=True,
@@ -1750,7 +1854,7 @@ def _display_simulation_result(
                     for a in diff.added:
                         st.text(
                             "  + Day {}: {} -> {}".format(
-                                a.day, a.employee_name, a.shift_type
+                                a.day + 1, a.employee_name, a.shift_type
                             )
                         )
                 if diff.removed:
@@ -1758,14 +1862,14 @@ def _display_simulation_result(
                     for a in diff.removed:
                         st.text(
                             "  - Day {}: {} -> {}".format(
-                                a.day, a.employee_name, a.shift_type
+                                a.day + 1, a.employee_name, a.shift_type
                             )
                         )
                 if diff.affected_employees:
                     affected = ", ".join(sorted(diff.affected_employees))
                     st.markdown("**Affected employees:** {}".format(affected))
                 if diff.affected_days:
-                    days_str = ", ".join(str(d) for d in sorted(diff.affected_days))
+                    days_str = ", ".join("Day {}".format(d + 1) for d in sorted(diff.affected_days))
                     st.markdown("**Affected days:** {}".format(days_str))
 
         if result.modified_scenario and result.modified_solution:
@@ -1831,7 +1935,6 @@ def _render_right_nav() -> None:
                 st.rerun()
 
     with st.container(border=True):
-        st.markdown('<div class="sh-section-label">Active Schedule</div>', unsafe_allow_html=True)
         scenario: Scenario | None = st.session_state.get("scenario")
         solution: ScheduleSolution | None = st.session_state.get("solution")
         if scenario is not None and solution is not None:
@@ -1840,19 +1943,33 @@ def _render_right_nav() -> None:
             meta_str = "{} staff &middot; {} days".format(
                 len(scenario.employees), scenario.num_days
             )
+            pill_cls = (
+                "sh-status-pill sh-status-pill-active"
+                if solution.status in (SolverStatus.OPTIMAL, SolverStatus.FEASIBLE)
+                else "sh-status-pill sh-status-pill-empty"
+            )
             st.markdown(
-                '<div style="font-weight:600; font-size:14px; color:#111827;">{name}</div>'
-                '<div style="font-size:12px; color:#6B7280; margin-top:2px;">{meta}</div>'
-                '<span class="sh-status-pill sh-status-pill-active">{status}</span>'.format(
-                    name=safe_name, meta=meta_str, status=status_str
+                '<div class="sh-active-header">'
+                '  <span class="sh-section-label" style="margin-bottom:0;">Active Schedule</span>'
+                '  <span class="{pill_cls}">{status}</span>'
+                '</div>'
+                '<div class="sh-active-title">{name}</div>'
+                '<div class="sh-active-meta">{meta}</div>'.format(
+                    pill_cls=pill_cls,
+                    status=status_str,
+                    name=safe_name,
+                    meta=meta_str,
                 ),
                 unsafe_allow_html=True,
             )
         else:
             st.markdown(
-                '<div style="font-weight:600; font-size:14px; color:#111827;">No Active Roster</div>'
-                '<div style="font-size:12px; color:#6B7280; margin-top:2px;">Generate a scenario to start</div>'
-                '<span class="sh-status-pill sh-status-pill-empty">Idle</span>',
+                '<div class="sh-active-header">'
+                '  <span class="sh-section-label" style="margin-bottom:0;">Active Schedule</span>'
+                '  <span class="sh-status-pill sh-status-pill-empty">Idle</span>'
+                '</div>'
+                '<div class="sh-active-title">No Active Roster</div>'
+                '<div class="sh-active-meta">Generate a scenario to start</div>',
                 unsafe_allow_html=True,
             )
 

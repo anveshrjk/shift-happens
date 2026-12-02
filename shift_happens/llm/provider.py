@@ -48,7 +48,7 @@ RULES:
 6. If information is missing or ambiguous, set the corresponding field to its
    default value or omit it — do NOT invent constraints the user did not state.
 7. If the request is not about employee shift scheduling, return exactly:
-   {"error": "Not a shift-scheduling request."}
+   {{"error": "Not a shift-scheduling request."}}
 8. constraint priorities are either "hard" or "soft".
 
 JSON SCHEMA:
@@ -105,7 +105,7 @@ class GoogleGeminiProvider(LLMProvider):
 
     def __init__(
         self,
-        model_name: str = "gemini-2.0-flash",
+        model_name: str = "gemini-3.5-flash-lite",
         api_key: str | None = None,
     ) -> None:
         self._model_name = model_name
